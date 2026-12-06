@@ -1,0 +1,30 @@
+# Build output
+core/build/
+core/build-asan/
+core/build-tsan/
+*.o
+*.d
+
+# Secrets and local config - NEVER commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Python / Node (later sprints)
+__pycache__/
+*.pyc
+node_modules/
+.next/
+venv/
+.venv/
+
+# Core runtime
+*.sock
+core.*
