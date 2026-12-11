@@ -1,104 +1,108 @@
-# CampusBook
+# CampusBook - OS core (`campusbookd`)
 
-Lab and equipment booking for university departments that **never double-books**, even when hundreds of students ask for the same slot at the same moment.
+A multithreaded booking daemon in C++17 for Linux, built on pthreads and POSIX
+sockets. It listens on a Unix domain socket and answers one plain-text command per
+line with one line. It owns all booking rules (slots, bundles, waitlists); the
+FastAPI backend only talks to it over the socket.
 
-**Live:** _(added in Sprint 4)_ &nbsp;&nbsp; **Demo video:** _(added in Sprint 4)_
-
-![CI](../../actions/workflows/ci.yml/badge.svg)
-
-<!-- ![Main screen](docs/screenshots/main.png)  add in Sprint 3 -->
-
-## Features
-
-Status after Sprint 1: the OS core is done; backend, database and web screens follow in Sprints 2 and 3.
-
-- [x] Booking daemon with a worker thread pool and a Unix-socket text protocol
-- [x] **Bundle booking**: lab + projector + laptops granted all at once or not at all
-- [x] FIFO waitlist with automatic promotion when a booking is cancelled
-- [ ] REST API, login, MySQL storage (Sprint 2)
-- [ ] Calendar, booking and admin screens (Sprint 3)
-- [ ] Public deployment and measured results (Sprint 4)
-
-## How the OS core works
-
-`core/` is a C++17 daemon (`campusbookd`) that keeps every resource's booking state in memory and serves many clients at once.
+## Build and run
 
 ```
-accept loop (main thread)             worker threads (pthread pool)
- poll -> accept4 --fd--> [bounded queue] --> cb-worker-0 .. N
-                          mutex + condvar     read line -> Engine::execute -> reply line
+sudo apt-get install -y g++ make netcat-openbsd      # netcat only needed for testing
+make                                                  # builds ./campusbookd
+make test                                             # runs tests/test_core.sh
+make stress                                           # many clients at once, deadlock check
+./campusbookd --socket /tmp/cb.sock --resources tests/resources.txt &
+printf 'PING\nBOOK 7 LAB1,PROJ1 2026-12-14 10\nSTATS\n' | nc -U -N /tmp/cb.sock
 ```
 
-| Concept from the lab | Where it is used |
-|---|---|
-| Sockets, `bind/listen/accept4`, `poll`, `recv/send` | `src/server.cpp` |
-| Threads: `pthread_create/join`, thread pool | `src/thread_pool.cpp` |
-| Mutexes and condition variables (producer-consumer) | work queue in `thread_pool.cpp`; per-resource locks in `resource.h` / `engine.cpp` |
-| Deadlock prevention (fixed lock order breaks circular wait) | `Engine::lock_all`, `parse_resource_list` |
-| Signals: `sigaction` for graceful shutdown | `install_signal_handlers` |
-| Race conditions vs data races | `--unsafe-no-locks` demo; ThreadSanitizer in CI |
+Expected: `PONG`, `OK 1`, then a `STATS` line. Stop with `kill -TERM` (or Ctrl-C);
+the daemon finishes cleanly and removes its socket file.
 
-Full protocol: [`docs/protocol.md`](docs/protocol.md). Design decisions and known limits: [`docs/design-notes.md`](docs/design-notes.md).
+### Options
 
-## Architecture
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--socket PATH` | `/tmp/campusbook.sock` | Unix socket to listen on |
+| `--socket-mode OCTAL` | `0660` | Permissions of the socket file |
+| `--tcp PORT` | off | Listen on TCP instead (fallback if the socket is awkward in Docker) |
+| `--bind ADDR` | `127.0.0.1` | TCP bind address |
+| `--workers N` | `4` | Worker threads, 1-64 |
+| `--resources FILE` | none | One resource id per line, `#` starts a comment |
+| `--max-waitlist N` | `10` | Waiting requests allowed per slot, then `FULL` |
+| `--idle-timeout SEC` | `30` | Drop clients that send nothing for this long |
+| `--quiet` / `--verbose` | | Only errors / log every request and reply |
+| `--unsafe-no-locks` | off | Demo only: disable booking locks to show double bookings |
+| `--race-delay-us N` | `0` | Demo only: sleep between the free-check and the claim |
+
+## Protocol
+
+Commands are case-insensitive. A line over 1024 bytes gets `ERR LINE_TOO_LONG` and
+the connection closes. Slots are one hour, start hours 8 to 17 (08:00 to 18:00).
+User id `0` is an admin who may cancel or leave for anyone.
+
+| Command | Reply |
+| --- | --- |
+| `PING` | `PONG` |
+| `BOOK <user> <res[,res...]> <YYYY-MM-DD> <hour>` | `OK <booking>` / `WAITLIST <ticket>` / `FULL` / `ERR ...` |
+| `CANCEL <user> <booking>` | `OK` / `ERR NOTFOUND` / `ERR FORBIDDEN` |
+| `STATUS <ticket>` | `WAITING` / `OK <booking>` (promoted) / `CANCELLED` / `ERR NOTFOUND` |
+| `LEAVE <user> <ticket>` | `OK` / `ERR NOTFOUND` / `ERR FORBIDDEN` / `ERR NOT_WAITING` |
+| `SHOW <resource> <date>` | `OK <count> <hour>:<booking> ...` |
+| `RESOURCES` | `OK <count> <id> ...` |
+| `ADDRES <id>` | `OK` / `ERR EXISTS` |
+| `STATS` | `OK resources=.. active=.. waiting=.. granted=.. cancelled=.. double_bookings=.. locks=on\|off` |
+| `QUIT` | `OK BYE`, then the server closes the connection |
+
+Error replies: `ERR BAD_ARGS <why>`, `ERR BAD_DATE`, `ERR BAD_HOUR`,
+`ERR UNKNOWN_RESOURCE <id>`, `ERR UNKNOWN_COMMAND`, `ERR EMPTY`, `ERR BUSY`.
+
+A bundle (`BOOK 7 LAB1,PROJ1 ...`) is granted all at once or not at all. A request
+that cannot be granted gets a **ticket** (separate numbering from booking ids).
+Poll `STATUS <ticket>`: when a cancel frees the slot the first waiter that can be
+fully satisfied becomes `OK <booking>`.
+
+## How it avoids deadlock and double booking
+
+1. Every resource has a `booking_lock`. A bundle takes the locks of all its
+   resources in ascending id order (the parser sorts the list), so two bundles can
+   never wait on each other in a circle.
+2. Small "leaf" locks (`table_lock_`, bookings, tickets, registry) are each taken
+   alone and never nested.
+3. A waiter is queued before the locks are released, so a cancel cannot free the
+   slot in the gap and leave the waiter stuck.
+4. `CANCEL` frees slots under the locks, releases them, and only then promotes
+   waiters (promoting while holding locks would break the lock order).
+
+## Who built what (Sprint 1)
+
+| Owner | Day | Files |
+| --- | --- | --- |
+| Talha Ahmad (F2024266518) | 2 | `server.h`, `server.cpp` (socket, bind, listen, accept, read, write), `protocol.h`, `protocol.cpp` (parsing), `main.cpp` (options, `sigaction` shutdown) |
+| Abdullah Afzal (F2024266059) | 3 | `resource.h`, `resource.cpp` (resource, slot map, waitlist) |
+| Amna Durrani (F2024266095) | 4 | `Makefile`, `.github/workflows/ci.yml`, `tests/sample_input.txt`, `tests/expected_output.txt`, `tests/resources.txt`, `tests/test_core.sh` |
+| Anas Rehman (F2024266098) | 5 | `thread_pool.h`, `thread_pool.cpp` (worker pool, condition variable), `engine.h`, `engine.cpp` (bundle booking, ordered locks, cancel, promotion) |
+| Shared | | `util.h`, `util.cpp` (logging, mutex and condvar wrappers), `README.md`, `.gitignore` |
+| Everyone | 6 | `scripts/stress.sh` (done), `docs/RETRO.md` (facts drafted, your opinions blank), `v0.1` tag (needs the repo) |
+
+Other files: `docs/protocol.md` (full protocol), `scripts/run.sh` (build and run the
+daemon with the sample resources).
+
+## Demo: why the locks matter
 
 ```
-Browser --HTTPS--> Frontend (Next.js) --REST+JWT--> Backend (FastAPI) --> Database (MySQL)
-                                                          |
-                                           Unix socket, text lines
-                                                          v
-                                           OS core (C++ booking daemon)
+./campusbookd --socket /tmp/cb.sock --resources tests/resources.txt --race-delay-us 2000 --unsafe-no-locks &
+# fire 30 clients at the same slot, then:
+printf 'STATS\n' | nc -U -N /tmp/cb.sock      # double_bookings is greater than 0
 ```
+Run the same without `--unsafe-no-locks` and `double_bookings` stays 0.
 
-The browser never talks to the core directly. See [`docs/proposal.md`](docs/proposal.md).
+## Known limits
 
-## Results
-
-_(Sprint 4: numbers measured on the deployed server.)_ Local result so far, 500 simultaneous requests for 20 slots:
-
-| Locks | OK | Double bookings |
-|---|---|---|
-| on | 20 | **0** |
-| off (`--unsafe-no-locks`) | 16-22 | 2-15, depending on timing |
-
-## Run it locally
-
-Needs Linux, `g++` (C++17), `make`, `python3`.
-
-```bash
-git clone <repo-url> && cd campusbook
-make -C core                  # builds core/build/campusbookd and cbclient
-make -C core test             # functional + robustness + concurrency tests
-./scripts/demo-sprint1.sh     # guided demo
-
-# by hand
-./core/build/campusbookd --socket /tmp/cb.sock --resources core/resources.conf &
-./core/build/cbclient --socket /tmp/cb.sock --echo < core/tests/sample_input.txt
-```
-
-Extra checks: `VALGRIND=1 core/tests/test_core.sh`, `make -C core SAN=thread` (then `BUILD=build-tsan core/tests/test_core.sh`), `SAN=address` likewise.
-The full stack with `docker compose up` arrives in Sprint 3.
-
-## Tech stack
-
-C++17, pthreads, POSIX sockets, Make, GitHub Actions, valgrind, ASan/UBSan/TSan. Planned: Next.js, FastAPI, MySQL, Docker Compose.
-
-## Team
-
-| Name | Built | GitHub |
-|---|---|---|
-| Talha Ahmad | Socket server, signals and shutdown, deployment | [@TalhaAhmad1144](https://github.com/TalhaAhmad1144) |
-| Abdullah Afzal | Slots, booking, cancel, waitlist | [@AbdullahAfzal059](https://github.com/AbdullahAfzal059) |
-| Anas Rehman | Thread pool, bundle locking, deadlock freedom | [@AnasRehman2768](https://github.com/AnasRehman2768) |
-| Amna Durrani | Build, CI, tests, documentation | [@AmnaDurrani095](https://github.com/AmnaDurrani095) |
-
-## AI usage
-
-- **Claude (Anthropic)** helped draft the Sprint 1 core skeleton, the test scripts, the CI workflow and the planning documents, and helped interpret ThreadSanitizer output.
-- Every team member reads and runs the code they commit and can explain it (`docs/viva-guide.md`). Improvements after the first commit are written and reviewed by the team through pull requests.
-
-_Update this section whenever the tools or how you use them change._
-
-## Licence
-
-MIT, see [LICENSE](LICENSE).
+- A connection holds one worker thread for as long as it stays open (idle clients
+  are dropped after `--idle-timeout`). The backend should not keep more idle
+  connections than `--workers`.
+- State is in memory only. Reloading bookings from MySQL after a restart is not
+  built yet.
+- Tickets and bookings are numbered separately. A waitlisted request only gets a
+  booking id once it is promoted.
