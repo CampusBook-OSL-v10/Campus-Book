@@ -1,0 +1,7 @@
+# Resources used by tests/test_core.sh (one id per line, '#' starts a comment).
+LAB1
+LAB2
+PROJ1
+PROJ2
+LAP1
+LAP2

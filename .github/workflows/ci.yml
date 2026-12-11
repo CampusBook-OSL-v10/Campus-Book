@@ -1,0 +1,27 @@
+# OWNER: Amna Durrani (F2024266095)  -  Sprint 1, Day 4
+# Builds the OS core and runs its test on every pull request and every push to main.
+# (API tests for the FastAPI backend get added here once that exists.)
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y g++ make netcat-openbsd
+
+      - name: Build campusbookd
+        run: make
+
+      - name: Run test_core.sh
+        run: make test
+
+      - name: Run stress test (concurrent clients, deadlock check)
+        run: make stress
