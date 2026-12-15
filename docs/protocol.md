@@ -58,6 +58,19 @@ Give up waiting. Replies: `OK`, `ERR NOTFOUND`, `ERR FORBIDDEN`, `ERR NOT_WAITIN
 | `ADDRES <id>` | `OK`, or `ERR EXISTS`, or `ERR BAD_ARGS resource` |
 | `STATS` | `OK resources=N active=N waiting=N granted=N cancelled=N double_bookings=N locks=on\|off` |
 | `QUIT` | `OK BYE`, then the server closes the connection |
+| `INFO` | `OK boot=<ms since epoch> pid=<pid> protocol=2`. `boot` changes on every start, so the backend can tell the core restarted |
+
+### `RESTORE <booking> <user> <res[,res...]> <date> <hour>` (Sprint 2)
+Puts a booking that is stored in MySQL back into a freshly started core under its
+ORIGINAL id. Same validation as `BOOK`, but it never waitlists, and the booking
+counter is raised to at least `<booking>` so new bookings never reuse the id.
+
+| Reply | Meaning |
+| --- | --- |
+| `OK` | Booking restored |
+| `ERR EXISTS` | That booking id is already in memory (nothing changed) |
+| `ERR CONFLICT` | A resource is already taken in that slot (nothing changed) |
+| `ERR BAD_ARGS ...` / `ERR BAD_DATE` / `ERR BAD_HOUR` / `ERR UNKNOWN_RESOURCE <id>` | As for `BOOK` |
 
 Other replies: `ERR EMPTY` (blank line), `ERR UNKNOWN_COMMAND`, `ERR BUSY` (worker queue
 full, connection closed).
