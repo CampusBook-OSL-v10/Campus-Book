@@ -39,6 +39,7 @@ $(BUILD):
 
 test: $(BIN)
 	./tests/test_core.sh
+	./tests/test_restore.sh
 
 stress: $(BIN)
 	./scripts/stress.sh

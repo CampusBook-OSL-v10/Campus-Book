@@ -3,6 +3,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 
 #include "protocol.h"
@@ -299,6 +300,75 @@ std::string Engine::cmd_addres(const std::vector<std::string>& t) {
   return add_resource(t[1]) ? "OK" : "ERR EXISTS";
 }
 
+std::string Engine::cmd_restore(const std::vector<std::string>& t) {
+  // RESTORE <booking_id> <user_id> <res1[,res2,...]> <yyyy-mm-dd> <hour>
+  // Sprint 2: used by the backend after a core restart to put a booking that is
+  // stored in MySQL back into memory under its ORIGINAL id. Same checks as BOOK,
+  // but it never waitlists: a slot that is already taken is a conflict.
+  if (t.size() != 6)
+    return "ERR BAD_ARGS usage: RESTORE <booking> <user> <res[,res]> <date> <hour>";
+  long id = 0, user = 0, hour = 0;
+  if (!parse_uint(t[1], 2000000000, &id) || id == 0) return "ERR BAD_ARGS booking";
+  if (!parse_uint(t[2], 1000000000, &user) || user == 0) return "ERR BAD_ARGS user";
+  std::vector<std::string> ids;
+  std::string why;
+  if (!parse_resource_list(t[3], &ids, &why)) return "ERR BAD_ARGS " + why;
+  int date_key = 0;
+  if (!parse_date(t[4], &date_key)) return "ERR BAD_DATE";
+  if (!parse_uint(t[5], 99, &hour) || hour < kFirstHour || hour > kLastHour)
+    return "ERR BAD_HOUR";
+
+  std::vector<Resource*> rs;
+  std::string missing;
+  if (!resolve(ids, &rs, &missing)) return "ERR UNKNOWN_RESOURCE " + missing;
+  const long key = slot_key(date_key, static_cast<int>(hour));
+
+  lock_all(rs);  // same ascending lock order as BOOK
+  for (Resource* r : rs) {
+    if (r->holder(key) != 0) {
+      unlock_all(rs);
+      return "ERR CONFLICT";
+    }
+  }
+  {
+    Guard g(bookings_mu_);
+    if (bookings_.count(static_cast<int>(id))) {
+      unlock_all(rs);
+      return "ERR EXISTS";
+    }
+    Booking b;
+    b.id = static_cast<int>(id);
+    b.user = static_cast<int>(user);
+    b.resources = ids;
+    b.date = t[4];
+    b.date_key = date_key;
+    b.hour = static_cast<int>(hour);
+    bookings_[b.id] = std::move(b);
+  }
+  for (Resource* r : rs) r->set_holder(key, static_cast<int>(id));
+  unlock_all(rs);
+
+  // New bookings must never reuse a restored id: raise the counter to at least `id`.
+  int cur = next_booking_.load();
+  while (cur < id && !next_booking_.compare_exchange_weak(cur, static_cast<int>(id))) {
+  }
+  return "OK";
+}
+
+long long Engine::now_ms() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::system_clock::now().time_since_epoch())
+      .count();
+}
+
+std::string Engine::cmd_info() {
+  // INFO -> OK boot=<ms since epoch at start> pid=<pid> protocol=2
+  // The backend remembers `boot`; a different value means the core restarted and
+  // lost its memory, so the backend must RESTORE its bookings from MySQL.
+  return "OK boot=" + std::to_string(boot_id_) + " pid=" + std::to_string(getpid()) +
+         " protocol=2";
+}
+
 std::string Engine::cmd_stats() {
   size_t active = 0, waiting = 0, nres = 0;
   {
@@ -342,6 +412,8 @@ std::string Engine::execute(const std::string& line, bool* close_after) {
   if (verb == "RESOURCES") return cmd_resources();
   if (verb == "ADDRES") return cmd_addres(t);
   if (verb == "STATS") return cmd_stats();
+  if (verb == "RESTORE") return cmd_restore(t);
+  if (verb == "INFO") return cmd_info();
   return "ERR UNKNOWN_COMMAND";
 }
 

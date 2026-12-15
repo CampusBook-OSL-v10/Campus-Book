@@ -71,6 +71,8 @@ class Engine {
   std::string cmd_resources();
   std::string cmd_addres(const std::vector<std::string>& t);
   std::string cmd_stats();
+  std::string cmd_restore(const std::vector<std::string>& t);
+  std::string cmd_info();
 
   // Core algorithm: try to book every resource of `e` at once.
   // is_retry = true when `e` is a waiter being promoted from a waitlist.
@@ -87,6 +89,8 @@ class Engine {
   bool claim_ticket(int ticket, int booking_id);
 
   EngineConfig cfg_;
+  const long long boot_id_ = now_ms();  // changes on every start; see INFO
+  static long long now_ms();
 
   Mutex registry_mu_;  // guards resources_ (the map itself)
   std::unordered_map<std::string, std::unique_ptr<Resource>> resources_;
