@@ -1,0 +1,8 @@
+# Versions below are the ones the test suite was run against.
+fastapi==0.168.1
+uvicorn==0.57.0
+SQLAlchemy==2.1.10
+PyMySQL==1.2.4
+cryptography==50.0.2   # PyMySQL needs it for MySQL 8's default login method
+PyJWT==2.7.0
+pydantic==2.14.4
