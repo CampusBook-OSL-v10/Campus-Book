@@ -1,7 +1,7 @@
 # OWNER: Amna Durrani (F2024266095) - Sprint 2
 # Start everything:  cp .env.example .env  (edit the secrets)  then  docker compose up --build
 # API docs:          http://localhost:8000/docs
-# Frontend (Next.js) joins this file in Sprint 3.
+# Web app:           http://localhost:3000   (Sprint 3)
 services:
   mysql:
     image: mysql:8.0
@@ -53,6 +53,16 @@ services:
         condition: service_healthy
     ports:
       - "8000:8000"
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    environment:
+      BACKEND_URL: http://backend:8000   # the browser only talks to Next.js; it proxies /api
+    depends_on:
+      - backend
+    ports:
+      - "3000:3000"
     restart: unless-stopped
 
 volumes:
