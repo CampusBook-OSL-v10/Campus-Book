@@ -1,0 +1,38 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; background: #f6f7f9; color: #17202a; }
+header { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; padding: 12px 24px;
+  background: #16324f; color: #fff; }
+header nav { display: flex; gap: 12px; flex: 1; }
+header a { color: #c9d6e3; text-decoration: none; }
+header a.active { color: #fff; font-weight: 600; }
+.who { font-size: 14px; color: #c9d6e3; }
+main { max-width: 1000px; margin: 0 auto; padding: 24px 16px; }
+h1 { font-size: 22px; margin: 0 0 16px; }
+h2 { font-size: 17px; margin: 28px 0 8px; }
+.card { background: #fff; border: 1px solid #dde2e8; border-radius: 8px; padding: 20px; }
+.narrow { max-width: 360px; margin: 48px auto; }
+form.stack { display: flex; flex-direction: column; gap: 12px; }
+form.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+input, select { font: inherit; padding: 8px; border: 1px solid #b8c2cc; border-radius: 6px; background: #fff; }
+button { font: inherit; padding: 8px 14px; border: 0; border-radius: 6px; background: #1d5fa7; color: #fff; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+button.plain { background: transparent; border: 1px solid currentColor; color: inherit; }
+button.link { background: none; color: #1d5fa7; padding: 0; text-decoration: underline; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; background: #fff; font-size: 14px; }
+th, td { border: 1px solid #dde2e8; padding: 8px; text-align: left; white-space: nowrap; }
+td.slot { padding: 0; }
+.slot button { width: 100%; min-width: 92px; border-radius: 0; background: #e5f4ea; color: #14532d; }
+.slot button.booked { background: #fbe4e4; color: #7f1d1d; }
+.slot button.mine { background: #dbeafe; color: #1e3a8a; }
+.slot button.picked { background: #1d5fa7; color: #fff; }
+.bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 16px 0; min-height: 40px; }
+.msg { padding: 10px 12px; border-radius: 6px; }
+.msg.ok { background: #e5f4ea; color: #14532d; }
+.msg.wait { background: #fdf3d8; color: #713f12; }
+.msg.bad { background: #fbe4e4; color: #7f1d1d; }
+.stats { display: flex; flex-wrap: wrap; gap: 8px; }
+.stats div { background: #fff; border: 1px solid #dde2e8; border-radius: 8px; padding: 8px 14px; font-size: 13px; }
+.stats b { display: block; font-size: 20px; }
+.slot button.mine:disabled { opacity: 1; }

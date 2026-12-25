@@ -4,7 +4,7 @@ Bundle bookings for department labs and equipment: one request for a lab togethe
 with a projector and laptops, granted all at once or not at all.
 
 ```
-Browser -> Frontend (Next.js, Sprint 3) -> Backend (FastAPI + JWT) -> MySQL
+Browser -> Frontend (Next.js) -> Backend (FastAPI + JWT) -> MySQL
                                                    |  Unix socket, text lines
                                             OS core (C++ daemon: campusbookd)
 ```
@@ -13,13 +13,15 @@ Browser -> Frontend (Next.js, Sprint 3) -> Backend (FastAPI + JWT) -> MySQL
 | --- | --- | --- |
 | `core/` | C++17 booking daemon (pthreads, POSIX sockets). Decides who gets a slot | Sprint 1 |
 | `backend/` | FastAPI: users, JWT, resources, bookings, waitlist, MySQL record, core restore | Sprint 2 |
-| `docs/` | `protocol.md` (core protocol), `SPRINT2.md` (plan, results, retro) | |
+| `frontend/` | Next.js: login, calendar, bundle booking, waitlist, admin | Sprint 3 |
+| `docs/` | `protocol.md` (core protocol), `SPRINT2.md`, `SPRINT3.md` | |
 
-## Run everything (Sprint 2)
+## Run everything
 
 ```
 cp .env.example .env            # then change every secret in it
-docker compose up --build       # mysql + core + backend
+docker compose up --build       # mysql + core + backend + frontend
+# Web app: http://localhost:3000
 # API and interactive docs: http://localhost:8000/docs
 ```
 Log in with `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `.env`; students and staff register
@@ -154,7 +156,26 @@ Each member's files are one commit (see `docs/SPRINT2.md`, "Commit order").
 | Anas Rehman (F2024266098) | `backend/app/security.py` (password hashing, JWT), `deps.py`, `services.py` (bundle booking, cancel, waitlist sync, `restore_core`), `errors.py`, `routers/auth.py`, `routers/bookings.py` (bookings and waitlist), `tests/test_auth.py`, `tests/test_bookings.py` |
 | Amna Durrani (F2024266095) | Moving the Sprint 1 C++ into `core/` and fixing `.gitignore`; `backend/app/config.py`, `main.py`, `tests/conftest.py`, `pytest.ini`, `requirements*.txt`; `docker-compose.yml`, `core/Dockerfile`, `backend/Dockerfile`, `.env.example`, `.github/workflows/ci.yml`; `README.md`, `docs/SPRINT2.md` |
 
-The Next.js frontend is Sprint 3.
+## Frontend without Docker
+
+With the core and the backend (port 8000) already running:
+
+```
+cd frontend
+npm ci
+npm run dev                       # http://localhost:3000
+BACKEND_URL=http://host:8000 npm run dev   # if the API is elsewhere
+```
+
+`npm run e2e` runs the browser test against a running stack (needs `ADMIN_PASSWORD`, and
+once: `npx playwright install chromium`).
+
+| Page | What |
+| --- | --- |
+| `/login` | Log in or register |
+| `/` | Calendar of all resources; pick cells in one time row to book a bundle or join the waitlist |
+| `/bookings` | Own bookings and waitlist tickets; cancel or leave |
+| `/admin` | Counters, add a resource, cancel any booking |
 
 ## Demo: why the locks matter
 
